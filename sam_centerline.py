@@ -234,8 +234,10 @@ def analyze_water_cut(
 ) -> WaterCutAnalysis | None:
     """
     Compute Voronoi centerline inside mask and max (normal ∩ mask) chord (水切宽度).
-    Coordinates are in full-image pixel space. The width segment stays inside the mask.
-    When ``depth_mm`` is set, chord ends are trimmed to crust-lip depth ridges.
+    Coordinates are in full-image pixel space. The width segment is the longest
+    intersection of a line perpendicular to the PCA axis with the mask, so both
+    endpoints lie on the mask boundary. ``depth_mm`` is used only to convert that
+    chord to millimetres.
     """
     mask_bool = mask.astype(bool)
     if not np.any(mask_bool):
@@ -274,7 +276,7 @@ def analyze_water_cut(
     path_global = _to_global(path_loc, ox, oy)
     c_global = _to_global_pt((float(c_loc[0]), float(c_loc[1])), ox, oy)
     u_tuple = (float(u_axis[0]), float(u_axis[1]))
-    # Intersect on the full-image mask (same pixels as the pink overlay).
+    # Longest line ⟂ PCA axis ∩ pink mask. Endpoints stay on the mask boundary.
     width_px, center_pt, end_a, end_b, _idx = max_width_perpendicular_to_axis(
         mask_bool,
         path_global,
@@ -282,14 +284,6 @@ def analyze_water_cut(
         u_axis,
         n_samples=max(32, int(pca_width_samples)),
     )
-
-    if depth_mm is not None and np.any(np.isfinite(depth_mm)):
-        center_pt, end_a, end_b, width_px = trim_chord_ends_by_depth_ridge(
-            depth_mm,
-            center_pt,
-            end_a,
-            end_b,
-        )
 
     analysis = WaterCutAnalysis(
         centerline_path=path_global,
@@ -359,7 +353,7 @@ def draw_water_cut_overlay(
 
     When ``width_line_only`` is True, only the max-width measurement chord is drawn.
     Otherwise draws the width chord, optional centerline/PCA axis, and a cutWidth label.
-    The width chord uses analysis endpoints (may already be depth-ridge trimmed).
+    The width chord uses the mask-intersection endpoints from analysis.
     Lines are painted only on ``clip_mask`` pixels when that mask is provided.
     """
     mask_bool = None if clip_mask is None else clip_mask.astype(bool)
