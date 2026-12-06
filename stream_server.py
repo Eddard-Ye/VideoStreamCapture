@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import threading
 import time
@@ -12,6 +13,35 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlparse
+
+DEFAULT_HEIGHT_FACTOR = 1.0
+DEFAULT_HEIGHT_FACTOR_PATH = Path("config/height_factor.json")
+
+
+def load_height_factor(path: Path | str = DEFAULT_HEIGHT_FACTOR_PATH) -> float:
+    """Return the saved height factor, or 1 when the file is missing or invalid."""
+    file_path = Path(path)
+    if not file_path.is_file():
+        return DEFAULT_HEIGHT_FACTOR
+    try:
+        payload = json.loads(file_path.read_text(encoding="utf-8"))
+        value = float(payload["factor"])
+    except (OSError, json.JSONDecodeError, KeyError, TypeError, ValueError):
+        print(f"Height factor file unreadable, using {DEFAULT_HEIGHT_FACTOR}: {file_path}")
+        return DEFAULT_HEIGHT_FACTOR
+    if not math.isfinite(value) or value <= 0:
+        print(f"Height factor file has invalid factor, using {DEFAULT_HEIGHT_FACTOR}: {file_path}")
+        return DEFAULT_HEIGHT_FACTOR
+    return value
+
+
+def save_height_factor(path: Path | str, factor: float) -> None:
+    file_path = Path(path)
+    file_path.parent.mkdir(parents=True, exist_ok=True)
+    body = json.dumps({"factor": factor}, ensure_ascii=False, indent=2) + "\n"
+    temporary = file_path.with_suffix(file_path.suffix + ".tmp")
+    temporary.write_text(body, encoding="utf-8")
+    os.replace(temporary, file_path)
 
 
 @dataclass
@@ -35,7 +65,12 @@ class CaptureRequest:
 class StreamHub:
     """Thread-safe shared state between capture loop and HTTP handlers."""
 
-    def __init__(self, target_fps: float = 10.0):
+    def __init__(
+        self,
+        target_fps: float = 10.0,
+        *,
+        height_factor_path: Path | str = DEFAULT_HEIGHT_FACTOR_PATH,
+    ):
         self.target_fps = max(0.1, float(target_fps))
         self._lock = threading.Lock()
         self._jpeg = b""
@@ -46,6 +81,8 @@ class StreamHub:
         self._capture_lock = threading.Lock()
         self._pending_capture: CaptureRequest | None = None
         self.computing_water_cut = False
+        self._height_factor_path = Path(height_factor_path)
+        self._height_factor = load_height_factor(self._height_factor_path)
 
     def set_frame(self, jpeg: bytes, status: dict[str, Any]) -> None:
         with self._lock:
@@ -60,6 +97,20 @@ class StreamHub:
     def get_status(self) -> dict[str, Any]:
         with self._lock:
             return dict(self._status)
+
+    def get_height_factor(self) -> float:
+        with self._lock:
+            return self._height_factor
+
+    def set_height_factor(self, factor: float) -> float:
+        """Validate, persist, then keep the new factor in memory."""
+        value = float(factor)
+        if not math.isfinite(value) or value <= 0:
+            raise ValueError("factor must be a positive number")
+        save_height_factor(self._height_factor_path, value)
+        with self._lock:
+            self._height_factor = value
+        return value
 
     def request_water_cut(self) -> None:
         self._water_cut_request.set()
@@ -156,6 +207,8 @@ def make_handler(hub: StreamHub, capture_output_dir: str):
                     "  POST /water-cut/clear clear water-cut overlay\n"
                     "  POST /capture        capture annotated frame to disk\n"
                     "  GET  /captures/{fileName}  saved capture JPEG\n"
+                    "  GET  /height-factor  current height coefficient\n"
+                    "  POST /height-factor  set height coefficient {\"factor\": 1.05}\n"
                 )
                 self._send_bytes(200, text.encode("utf-8"), "text/plain; charset=utf-8")
                 return
@@ -200,6 +253,10 @@ def make_handler(hub: StreamHub, capture_output_dir: str):
                 self._send_json(200, {"ok": True, **hub.get_status()})
                 return
 
+            if path == "/height-factor":
+                self._send_json(200, {"ok": True, "factor": hub.get_height_factor()})
+                return
+
             if path.startswith("/captures/"):
                 filename = path[len("/captures/") :]
                 capture_path = resolve_capture_file(capture_output_dir, filename)
@@ -224,8 +281,35 @@ def make_handler(hub: StreamHub, capture_output_dir: str):
                 raise ValueError("JSON body must be an object")
             return payload
 
+        def do_OPTIONS(self) -> None:
+            self.send_response(204)
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
         def do_POST(self) -> None:
             path = urlparse(self.path).path
+            if path == "/height-factor":
+                try:
+                    payload = self._read_json_body()
+                except (json.JSONDecodeError, ValueError) as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                    return
+                if "factor" not in payload:
+                    self._send_json(400, {"ok": False, "error": "factor is required"})
+                    return
+                try:
+                    saved = hub.set_height_factor(payload.get("factor"))
+                except (TypeError, ValueError) as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                    return
+                except OSError as exc:
+                    self._send_json(500, {"ok": False, "error": f"failed to save height factor: {exc}"})
+                    return
+                self._send_json(200, {"ok": True, "factor": saved})
+                return
             if path == "/water-cut":
                 hub.request_water_cut()
                 self._send_json(202, {"ok": True, "message": "water-cut queued"})

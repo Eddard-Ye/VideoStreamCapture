@@ -12,6 +12,7 @@ import numpy as np
 
 from color_viewer import SegInstance
 from object_measure import (
+    apply_height_factor,
     format_lw_label,
     format_lxw_stream_label,
     oriented_box_metrics_from_mask,
@@ -55,6 +56,7 @@ def build_status(
     measured_fps: float,
     water_cut_overlays: list[WaterCutOverlay],
     computing: bool,
+    height_factor: float = 1.0,
 ) -> dict:
     items = []
     for index, instance in enumerate(instances):
@@ -90,10 +92,12 @@ def build_status(
             item["length"] = round(instance.length_mm, 1)
             item["width"] = round(instance.width_mm, 1)
             item["unit"] = "mm"
-        if np.isfinite(instance.height_mm):
-            item["height_mm"] = round(float(instance.height_mm), 1)
-        if np.isfinite(instance.peak_height_mm):
-            item["peak_height_mm"] = round(float(instance.peak_height_mm), 2)
+        scaled_height = apply_height_factor(instance.height_mm, height_factor)
+        scaled_peak = apply_height_factor(instance.peak_height_mm, height_factor)
+        if np.isfinite(scaled_height):
+            item["height_mm"] = round(float(scaled_height), 1)
+        if np.isfinite(scaled_peak):
+            item["peak_height_mm"] = round(float(scaled_peak), 2)
         if instance.peak_height_points:
             item["peak_height_px"] = [[int(u), int(v)] for u, v in instance.peak_height_points]
         average_points = getattr(instance, "average_height_points", None) or []

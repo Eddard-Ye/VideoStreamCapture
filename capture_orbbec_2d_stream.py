@@ -17,7 +17,7 @@ from stream_common import (
 )
 from color_viewer import RoiRect, YoloSegmenter, keep_top_confidence_instances, resolve_roi
 from orbbec_color import close_rgbd_camera, list_devices, open_rgbd_camera
-from object_measure import measure_lw_mm_at_average_height
+from object_measure import apply_height_factor, measure_lw_mm_at_average_height
 from orbbec_metrics import (
     attach_orbbec_instance_metrics,
     compute_orbbec_water_cut_overlays,
@@ -214,6 +214,7 @@ def run_stream(args: argparse.Namespace) -> int:
         print(f"  Clear:    POST {base_url}/water-cut/clear")
         print(f"  Capture:  POST {base_url}/capture")
         print(f"  Captures: GET {base_url}/captures/{{fileName}}")
+        print(f"  Height factor: GET/POST {base_url}/height-factor")
         print(f"Capture output dir: {args.capture_output_dir}")
         print(f"Target stream fps={args.fps}, width={args.stream_width}, jpeg_q={args.jpeg_quality}")
 
@@ -257,6 +258,7 @@ def run_stream(args: argparse.Namespace) -> int:
                 intrinsics,
                 smoother,
             )
+            height_factor = hub.get_height_factor()
             _print_height_metrics(display_instances)
 
             capture_req = hub.consume_capture_request()
@@ -286,6 +288,7 @@ def run_stream(args: argparse.Namespace) -> int:
                         label_size_factor=ORBBEC_LABEL_SIZE_FACTOR,
                         split_height_labels=True,
                         draw_lw_label=False,
+                        height_factor=height_factor,
                     )
                     hub.set_frame(
                         encode_jpeg(preview, args.stream_width, args.jpeg_quality),
@@ -294,6 +297,7 @@ def run_stream(args: argparse.Namespace) -> int:
                             measured_fps=fps_value,
                             water_cut_overlays=water_cut_overlays,
                             computing=True,
+                            height_factor=height_factor,
                         ),
                     )
                 capture_req.result = process_orbbec_capture_request(
@@ -308,6 +312,7 @@ def run_stream(args: argparse.Namespace) -> int:
                     roi=roi,
                     label_instances=display_instances,
                     label_size_factor=ORBBEC_LABEL_SIZE_FACTOR,
+                    height_factor=height_factor,
                 )
                 hub.computing_water_cut = False
                 hub.finish_capture(capture_req)
@@ -338,6 +343,7 @@ def run_stream(args: argparse.Namespace) -> int:
                     label_size_factor=ORBBEC_LABEL_SIZE_FACTOR,
                     split_height_labels=True,
                     draw_lw_label=False,
+                    height_factor=height_factor,
                 )
                 hub.set_frame(
                     encode_jpeg(preview, args.stream_width, args.jpeg_quality),
@@ -346,6 +352,7 @@ def run_stream(args: argparse.Namespace) -> int:
                         measured_fps=fps_value,
                         water_cut_overlays=water_cut_overlays,
                         computing=True,
+                        height_factor=height_factor,
                     ),
                 )
                 print("Water-cut requested...")
@@ -364,7 +371,7 @@ def run_stream(args: argparse.Namespace) -> int:
                 measure_lw_mm_at_average_height(
                     instance.mask,
                     instance.z_plane_ref_mm,
-                    instance.height_mm,
+                    apply_height_factor(instance.height_mm, height_factor),
                     intrinsics.fx,
                     intrinsics.fy,
                 )
@@ -378,6 +385,7 @@ def run_stream(args: argparse.Namespace) -> int:
                 label_size_factor=ORBBEC_LABEL_SIZE_FACTOR,
                 split_height_labels=True,
                 draw_lw_label=False,
+                height_factor=height_factor,
                 average_lw_mm=average_lw_mm,
             )
             jpeg = encode_jpeg(frame, args.stream_width, args.jpeg_quality)
@@ -393,6 +401,7 @@ def run_stream(args: argparse.Namespace) -> int:
                     measured_fps=fps_value,
                     water_cut_overlays=water_cut_overlays,
                     computing=hub.computing_water_cut,
+                    height_factor=height_factor,
                 ),
             )
 

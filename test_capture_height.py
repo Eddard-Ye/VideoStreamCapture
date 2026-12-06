@@ -83,6 +83,40 @@ def test_apply_height_transform() -> None:
     assert apply_height_transform(10.0, height_scale=2.0, height_offset=1.0) == 21.0
 
 
+def test_apply_height_factor_scales_reported_height() -> None:
+    from object_measure import apply_height_factor, format_height_factor_stream_label
+
+    assert apply_height_factor(10.0, 1.05) == 10.5
+    assert apply_height_factor(10.0, 0) == 10.0
+    assert format_height_factor_stream_label(1.05) == "height_factor: 1.05"
+    assert format_height_factor_stream_label(1.0) == "height_factor: 1"
+
+
+def test_resolve_capture_height_applies_factor_before_scale() -> None:
+    instance = SimpleNamespace(height_mm=10.0, peak_height_mm=20.0)
+    assert resolve_capture_height_mm(instance, height_factor=1.5) == 30.0
+    assert resolve_capture_height_mm(
+        instance,
+        calc_mode="average",
+        height_factor=1.5,
+        height_scale=2.0,
+        height_offset=1.0,
+    ) == 31.0
+
+
+def test_height_factor_file_roundtrip(tmp_path) -> None:
+    from stream_server import StreamHub, load_height_factor
+
+    path = tmp_path / "height_factor.json"
+    assert load_height_factor(path) == 1.0
+    hub = StreamHub(height_factor_path=path)
+    assert hub.get_height_factor() == 1.0
+    assert hub.set_height_factor(1.05) == 1.05
+    assert load_height_factor(path) == 1.05
+    reloaded = StreamHub(height_factor_path=path)
+    assert reloaded.get_height_factor() == 1.05
+
+
 def test_resolve_capture_height_mm_defaults_match_peak() -> None:
     instance = SimpleNamespace(height_mm=10.0, peak_height_mm=20.0)
     assert resolve_capture_height_mm(instance) == 20.0

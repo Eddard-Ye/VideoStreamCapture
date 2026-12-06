@@ -34,6 +34,10 @@ checkpoints/*.pth
 checkpoints/*.pt
 !checkpoints/.gitkeep
 
+# Runtime height coefficient written by POST /height-factor
+config/height_factor.json
+config/height_factor.json.tmp
+
 # Runtime output
 output/
 !output/.gitkeep
