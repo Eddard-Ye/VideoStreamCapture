@@ -110,6 +110,7 @@ def process_capture_request(
     output_dir: str,
     jpeg_quality: int,
     label_instances: list[SegInstance] | None = None,
+    height_factor: float = 1.0,
 ) -> dict:
     try:
         labels = label_instances if label_instances is not None else instances
@@ -133,6 +134,7 @@ def process_capture_request(
             height_scale=request.height_scale,
             height_offset=request.height_offset,
             height_percentile=request.height_percentile,
+            height_factor=height_factor,
         )
         frame = compose_record_frame(
             image_bgr,
@@ -145,6 +147,7 @@ def process_capture_request(
             height_scale=request.height_scale,
             height_offset=request.height_offset,
             height_percentile=request.height_percentile,
+            height_factor=height_factor,
         )
         output_path = save_capture_jpeg(frame, output_dir, request.name, jpeg_quality)
         file_name = os.path.basename(output_path)
@@ -165,6 +168,7 @@ def process_capture_request(
                 height_scale=request.height_scale,
                 height_offset=request.height_offset,
                 height_percentile=request.height_percentile,
+                height_factor=height_factor,
             )
         )
         return {
@@ -269,6 +273,7 @@ def run_stream(args: argparse.Namespace) -> int:
         print(f"  Clear:    POST {base_url}/water-cut/clear")
         print(f"  Capture:  POST {base_url}/capture")
         print(f"  Captures: GET {base_url}/captures/{{fileName}}")
+        print(f"  Height factor: GET/POST {base_url}/height-factor")
         print(f"Capture output dir: {args.capture_output_dir}")
         print(f"Target stream fps={args.fps}, width={args.stream_width}, jpeg_q={args.jpeg_quality}")
 
@@ -310,6 +315,7 @@ def run_stream(args: argparse.Namespace) -> int:
             display_instances = (
                 smoother.update(raw_instances) if smoother is not None else raw_instances
             )
+            height_factor = hub.get_height_factor()
 
             capture_req = hub.consume_capture_request()
             if capture_req is not None:
@@ -321,6 +327,7 @@ def run_stream(args: argparse.Namespace) -> int:
                         display_instances,
                         water_cut_overlays=water_cut_overlays or None,
                         status_text=status_text,
+                        height_factor=height_factor,
                     )
                     hub.set_frame(
                         encode_jpeg(preview, args.stream_width, args.jpeg_quality),
@@ -329,6 +336,7 @@ def run_stream(args: argparse.Namespace) -> int:
                             measured_fps=fps_value,
                             water_cut_overlays=water_cut_overlays,
                             computing=True,
+                            height_factor=height_factor,
                         ),
                     )
                 capture_req.result = process_capture_request(
@@ -340,6 +348,7 @@ def run_stream(args: argparse.Namespace) -> int:
                     output_dir=args.capture_output_dir,
                     jpeg_quality=args.jpeg_quality,
                     label_instances=display_instances,
+                    height_factor=height_factor,
                 )
                 hub.computing_water_cut = False
                 hub.finish_capture(capture_req)
@@ -353,6 +362,7 @@ def run_stream(args: argparse.Namespace) -> int:
                     display_instances,
                     water_cut_overlays=water_cut_overlays or None,
                     status_text=status_text,
+                    height_factor=height_factor,
                 )
                 hub.set_frame(
                     encode_jpeg(preview, args.stream_width, args.jpeg_quality),
@@ -361,6 +371,7 @@ def run_stream(args: argparse.Namespace) -> int:
                         measured_fps=fps_value,
                         water_cut_overlays=water_cut_overlays,
                         computing=True,
+                        height_factor=height_factor,
                     ),
                 )
                 print("Water-cut requested...")
@@ -377,6 +388,7 @@ def run_stream(args: argparse.Namespace) -> int:
                 image,
                 display_instances,
                 water_cut_overlays=water_cut_overlays or None,
+                height_factor=height_factor,
             )
             jpeg = encode_jpeg(frame, args.stream_width, args.jpeg_quality)
 
@@ -391,6 +403,7 @@ def run_stream(args: argparse.Namespace) -> int:
                     measured_fps=fps_value,
                     water_cut_overlays=water_cut_overlays,
                     computing=hub.computing_water_cut,
+                    height_factor=height_factor,
                 ),
             )
 

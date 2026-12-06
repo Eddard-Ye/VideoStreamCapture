@@ -17,6 +17,8 @@ from object_measure import (
     DEFAULT_HEIGHT_PERCENTILE,
     DEFAULT_HEIGHT_SCALE,
     format_average_lw_stream_label,
+    apply_height_factor,
+    format_height_factor_stream_label,
     format_height_mm_stream_label,
     format_instance_height_display,
     format_lxw_stream_label,
@@ -81,6 +83,7 @@ def format_capture_lw_label(
     height_scale: float = DEFAULT_HEIGHT_SCALE,
     height_offset: float = DEFAULT_HEIGHT_OFFSET,
     height_percentile: float = DEFAULT_HEIGHT_PERCENTILE,
+    height_factor: float = 1.0,
 ) -> str:
     height_mm = resolve_capture_height_mm(
         instance,
@@ -88,6 +91,7 @@ def format_capture_lw_label(
         height_scale=height_scale,
         height_offset=height_offset,
         height_percentile=height_percentile,
+        height_factor=height_factor,
     )
     metric = format_lxwxh_stream_label(
         instance.length_mm,
@@ -119,6 +123,7 @@ def build_capture_record_info(
     height_scale: float = DEFAULT_HEIGHT_SCALE,
     height_offset: float = DEFAULT_HEIGHT_OFFSET,
     height_percentile: float = DEFAULT_HEIGHT_PERCENTILE,
+    height_factor: float = 1.0,
 ) -> CaptureRecordInfo:
     primary = instances[0] if instances else None
     lw_text = (
@@ -128,6 +133,7 @@ def build_capture_record_info(
             height_scale=height_scale,
             height_offset=height_offset,
             height_percentile=height_percentile,
+            height_factor=height_factor,
         )
         if primary is not None
         else "LxWxH: ---"
@@ -145,6 +151,7 @@ def build_capture_record_info(
                 height_scale=height_scale,
                 height_offset=height_offset,
                 height_percentile=height_percentile,
+                height_factor=height_factor,
             )
             if primary is not None
             else "---"
@@ -288,6 +295,7 @@ def _format_lwh_stream_label(
     height_scale: float = DEFAULT_HEIGHT_SCALE,
     height_offset: float = DEFAULT_HEIGHT_OFFSET,
     height_percentile: float = DEFAULT_HEIGHT_PERCENTILE,
+    height_factor: float = 1.0,
 ) -> str | None:
     if split_height_labels:
         return format_lxw_stream_label(
@@ -302,6 +310,7 @@ def _format_lwh_stream_label(
         height_scale=height_scale,
         height_offset=height_offset,
         height_percentile=height_percentile,
+        height_factor=height_factor,
     )
     return format_lxwxh_stream_label(
         instance.length_mm,
@@ -479,6 +488,7 @@ def _draw_instance_labels(
     height_scale: float = DEFAULT_HEIGHT_SCALE,
     height_offset: float = DEFAULT_HEIGHT_OFFSET,
     height_percentile: float = DEFAULT_HEIGHT_PERCENTILE,
+    height_factor: float = 1.0,
     average_lw_mm: list[tuple[float, float] | None] | None = None,
 ) -> None:
     label_scale = label_size_factor * max(0.75, min(1.2, frame.shape[1] / 550.0))
@@ -498,6 +508,7 @@ def _draw_instance_labels(
                     height_scale=height_scale,
                     height_offset=height_offset,
                     height_percentile=height_percentile,
+                    height_factor=height_factor,
                 )
                 if metric is not None:
                     text = f"{line_index}: {metric}"
@@ -513,8 +524,12 @@ def _draw_instance_labels(
             if draw_height_labels:
                 if split_height_labels:
                     for height_label in (
-                        format_height_mm_stream_label(instance.height_mm),
-                        format_peak_height_mm_stream_label(instance.peak_height_mm),
+                        format_height_mm_stream_label(
+                            apply_height_factor(instance.height_mm, height_factor)
+                        ),
+                        format_peak_height_mm_stream_label(
+                            apply_height_factor(instance.peak_height_mm, height_factor)
+                        ),
                     ):
                         if height_label is None:
                             continue
@@ -554,6 +569,16 @@ def _draw_instance_labels(
                             thickness=thickness,
                         )
                         line_index += 1
+
+    factor_text = f"{line_index}: {format_height_factor_stream_label(height_factor)}"
+    _put_text_outlined(
+        frame,
+        factor_text,
+        (x0, y0 + line_index * line_height),
+        scale=label_scale,
+        thickness=thickness,
+    )
+    line_index += 1
 
     if water_cut_overlays:
         base_y = y0 + line_index * line_height + int(round(8 * label_size_factor))
@@ -621,6 +646,7 @@ def compose_record_frame(
     height_scale: float = DEFAULT_HEIGHT_SCALE,
     height_offset: float = DEFAULT_HEIGHT_OFFSET,
     height_percentile: float = DEFAULT_HEIGHT_PERCENTILE,
+    height_factor: float = 1.0,
 ) -> np.ndarray:
     frame = compose_stream_frame(
         image_bgr,
@@ -634,6 +660,7 @@ def compose_record_frame(
         height_scale=height_scale,
         height_offset=height_offset,
         height_percentile=height_percentile,
+        height_factor=height_factor,
     )
     _draw_record_info_block(
         frame,
@@ -660,6 +687,7 @@ def compose_stream_frame(
     height_scale: float = DEFAULT_HEIGHT_SCALE,
     height_offset: float = DEFAULT_HEIGHT_OFFSET,
     height_percentile: float = DEFAULT_HEIGHT_PERCENTILE,
+    height_factor: float = 1.0,
     average_lw_mm: list[tuple[float, float] | None] | None = None,
 ) -> np.ndarray:
     frame = image_bgr.copy()
@@ -684,6 +712,7 @@ def compose_stream_frame(
         height_scale=height_scale,
         height_offset=height_offset,
         height_percentile=height_percentile,
+        height_factor=height_factor,
         average_lw_mm=average_lw_mm,
     )
 

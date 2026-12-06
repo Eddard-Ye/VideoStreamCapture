@@ -525,6 +525,14 @@ def format_peak_height_mm_stream_label(peak_height_mm: float) -> str | None:
     return None
 
 
+def format_height_factor_stream_label(height_factor: float) -> str:
+    factor = float(height_factor)
+    if not np.isfinite(factor) or factor <= 0:
+        factor = 1.0
+    text = f"{factor:.4f}".rstrip("0").rstrip(".")
+    return f"height_factor: {text or '1'}"
+
+
 def format_plane_depth_stream_label(z_plane_ref_mm: float) -> str | None:
     if np.isfinite(z_plane_ref_mm) and z_plane_ref_mm > 0:
         return f"plane_depth: {z_plane_ref_mm:.1f}mm;"
@@ -689,6 +697,19 @@ def instance_height_mm(
     return float("nan")
 
 
+def apply_height_factor(height_mm: float, height_factor: float = 1.0) -> float:
+    """Multiply a reported object height by the service-wide factor.
+
+    Non-finite heights stay non-finite. An invalid factor leaves the height unchanged.
+    """
+    if not np.isfinite(height_mm):
+        return float(height_mm)
+    factor = float(height_factor)
+    if not np.isfinite(factor) or factor <= 0:
+        factor = 1.0
+    return float(height_mm) * factor
+
+
 def apply_height_transform(
     raw_height_mm: float,
     *,
@@ -710,13 +731,15 @@ def resolve_capture_height_mm(
     height_scale: float = DEFAULT_HEIGHT_SCALE,
     height_offset: float = DEFAULT_HEIGHT_OFFSET,
     height_percentile: float | None = None,
+    height_factor: float = 1.0,
 ) -> float:
-    """Select peak/average/percentile raw height, then apply scale/offset for capture API."""
+    """Select peak/average/percentile raw height, then apply factor, scale, and offset."""
     raw = instance_height_mm(
         instance,
         calc_mode=calc_mode,
         height_percentile=height_percentile,
     )
+    raw = apply_height_factor(raw, height_factor)
     return apply_height_transform(
         raw,
         height_scale=height_scale,
@@ -731,6 +754,7 @@ def format_instance_height_display(
     height_scale: float = DEFAULT_HEIGHT_SCALE,
     height_offset: float = DEFAULT_HEIGHT_OFFSET,
     height_percentile: float | None = None,
+    height_factor: float = 1.0,
 ) -> str:
     height_mm = resolve_capture_height_mm(
         instance,
@@ -738,6 +762,7 @@ def format_instance_height_display(
         height_scale=height_scale,
         height_offset=height_offset,
         height_percentile=height_percentile,
+        height_factor=height_factor,
     )
     if np.isfinite(height_mm):
         return f"{height_mm:.1f}mm"

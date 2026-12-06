@@ -209,6 +209,7 @@ def process_orbbec_capture_request(
     roi: RoiRect | None = None,
     label_instances: list[SegInstance] | None = None,
     label_size_factor: float = LABEL_SIZE_FACTOR,
+    height_factor: float = 1.0,
 ) -> dict:
     try:
         labels = label_instances if label_instances is not None else instances
@@ -260,6 +261,7 @@ def process_orbbec_capture_request(
             height_scale=request.height_scale,
             height_offset=request.height_offset,
             height_percentile=request.height_percentile,
+            height_factor=height_factor,
         )
         frame = compose_record_frame(
             image_bgr,
@@ -274,6 +276,7 @@ def process_orbbec_capture_request(
             height_scale=request.height_scale,
             height_offset=request.height_offset,
             height_percentile=request.height_percentile,
+            height_factor=height_factor,
         )
         output_path = save_capture_jpeg(frame, output_dir, request.name, jpeg_quality)
         file_name = os.path.basename(output_path)
@@ -294,6 +297,7 @@ def process_orbbec_capture_request(
                 height_scale=request.height_scale,
                 height_offset=request.height_offset,
                 height_percentile=request.height_percentile,
+                height_factor=height_factor,
             )
         )
         return {
