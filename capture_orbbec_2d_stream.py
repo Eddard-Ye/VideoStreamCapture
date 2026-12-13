@@ -362,6 +362,7 @@ def run_stream(args: argparse.Namespace) -> int:
                     sam_refiner,
                     depth_mm=depth_mm,
                     intrinsics=intrinsics,
+                    roi=roi,
                 )
                 hub.computing_water_cut = False
                 status_text = None
