@@ -558,7 +558,7 @@ class ColorViewer:
 
         work_items: list[tuple[int, SegInstance, SamSubRegion]] = []
         for index, instance in enumerate(instances):
-            preview = prepare_water_cut_box_prompts(instance.mask)
+            preview = prepare_water_cut_box_prompts(instance.mask, roi=self.roi)
             if preview is None:
                 print(f"  Water-cut box prompts empty on [{index}] {instance.class_name}.")
                 continue

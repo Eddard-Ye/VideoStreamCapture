@@ -44,10 +44,11 @@ def compute_water_cut_overlays(
     instances: list[SegInstance],
     sam_refiner: SamRefiner,
     calib=None,
+    roi=None,
 ) -> list[WaterCutOverlay]:
     overlays: list[WaterCutOverlay] = []
     for instance in instances:
-        preview = prepare_water_cut_box_prompts(instance.mask)
+        preview = prepare_water_cut_box_prompts(instance.mask, roi=roi)
         if preview is None:
             continue
         try:
@@ -111,6 +112,7 @@ def process_capture_request(
     jpeg_quality: int,
     label_instances: list[SegInstance] | None = None,
     height_factor: float = 1.0,
+    roi=None,
 ) -> dict:
     try:
         labels = label_instances if label_instances is not None else instances
@@ -122,6 +124,7 @@ def process_capture_request(
                 instances,
                 sam_refiner,
                 calib=calib,
+                roi=roi,
             )
 
         record_info = build_capture_record_info(
@@ -141,6 +144,7 @@ def process_capture_request(
             instances,
             record_info,
             water_cut_overlays=record_overlays if request.water_cut else None,
+            roi=roi,
             label_instances=labels,
             draw_oriented_boxes=True,
             height_calc_mode=request.height_calc_mode,
@@ -327,6 +331,7 @@ def run_stream(args: argparse.Namespace) -> int:
                         display_instances,
                         water_cut_overlays=water_cut_overlays or None,
                         status_text=status_text,
+                        roi=roi,
                         height_factor=height_factor,
                     )
                     hub.set_frame(
@@ -349,6 +354,7 @@ def run_stream(args: argparse.Namespace) -> int:
                     jpeg_quality=args.jpeg_quality,
                     label_instances=display_instances,
                     height_factor=height_factor,
+                    roi=roi,
                 )
                 hub.computing_water_cut = False
                 hub.finish_capture(capture_req)
@@ -362,6 +368,7 @@ def run_stream(args: argparse.Namespace) -> int:
                     display_instances,
                     water_cut_overlays=water_cut_overlays or None,
                     status_text=status_text,
+                    roi=roi,
                     height_factor=height_factor,
                 )
                 hub.set_frame(
@@ -380,6 +387,7 @@ def run_stream(args: argparse.Namespace) -> int:
                     raw_instances,
                     sam_refiner,
                     calib=calib,
+                    roi=roi,
                 )
                 hub.computing_water_cut = False
                 status_text = None
@@ -388,6 +396,7 @@ def run_stream(args: argparse.Namespace) -> int:
                 image,
                 display_instances,
                 water_cut_overlays=water_cut_overlays or None,
+                roi=roi,
                 height_factor=height_factor,
             )
             jpeg = encode_jpeg(frame, args.stream_width, args.jpeg_quality)

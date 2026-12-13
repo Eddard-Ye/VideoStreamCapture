@@ -618,10 +618,15 @@ def _draw_water_cut_sam_prompts(frame: np.ndarray, overlays: list[WaterCutOverla
         SamRefiner.draw_prompts(frame, coords, labels)
 
 
-def _draw_live_water_cut_prompts(frame: np.ndarray, instances: list[SegInstance]) -> None:
-    """Draw oriented-box SAM prompts for water-cut preview (no SAM run)."""
+def _draw_live_water_cut_prompts(
+    frame: np.ndarray,
+    instances: list[SegInstance],
+    *,
+    roi: RoiRect | None = None,
+) -> None:
+    """Draw ROI-centered SAM prompts for water-cut preview (no SAM run)."""
     for instance in instances:
-        preview = prepare_water_cut_box_prompts(instance.mask)
+        preview = prepare_water_cut_box_prompts(instance.mask, roi=roi)
         if (
             preview is None
             or preview.prompt_coords is None
@@ -734,7 +739,7 @@ def compose_stream_frame(
             )
         _draw_water_cut_sam_prompts(frame, water_cut_overlays)
     else:
-        _draw_live_water_cut_prompts(frame, instances)
+        _draw_live_water_cut_prompts(frame, instances, roi=roi)
 
     if status_text:
         font = cv2.FONT_HERSHEY_SIMPLEX

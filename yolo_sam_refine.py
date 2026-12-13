@@ -394,18 +394,56 @@ def _background_prompts_screen_horizontal(
     return np.asarray(bg_points, dtype=np.float32)
 
 
+def _roi_as_xyxy(roi) -> tuple[float, float, float, float] | None:
+    """Accept RoiRect-like objects or ``(x1, y1, x2, y2)`` tuples."""
+    if roi is None:
+        return None
+    if hasattr(roi, "x1") and hasattr(roi, "y1") and hasattr(roi, "x2") and hasattr(roi, "y2"):
+        return float(roi.x1), float(roi.y1), float(roi.x2), float(roi.y2)
+    values = tuple(float(v) for v in roi)
+    if len(values) != 4:
+        raise ValueError("ROI must be RoiRect-like or (x1, y1, x2, y2).")
+    return values[0], values[1], values[2], values[3]
+
+
+def _foreground_cross_at_center(
+    center: np.ndarray,
+    *,
+    offset_x_px: float,
+    offset_y_px: float,
+) -> np.ndarray:
+    """Five FG points: center plus ±X / ±Y (axis-aligned cross)."""
+    c = np.asarray(center, dtype=np.float64).reshape(2)
+    ox = float(offset_x_px)
+    oy = float(offset_y_px)
+    return np.array(
+        [
+            c,
+            c + np.array([ox, 0.0], dtype=np.float64),
+            c - np.array([ox, 0.0], dtype=np.float64),
+            c + np.array([0.0, oy], dtype=np.float64),
+            c - np.array([0.0, oy], dtype=np.float64),
+        ],
+        dtype=np.float32,
+    )
+
+
 def build_prompts_from_oriented_box(
     box: np.ndarray,
     length_px: float,
     width_px: float,
     *,
-    extent_ratio: float = 0.05,
+    extent_ratio: float = 0.01,
     bg_inset_ratio: float = 0.10,
+    fg_center: np.ndarray | None = None,
+    fg_offset_x_px: float | None = None,
+    fg_offset_y_px: float | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Build SAM prompts from a YOLO mask oriented box.
 
-    Foreground: box center plus four points offset along the long and short axes
-    (``extent_ratio`` times the corresponding side).
+    Foreground: five-point cross at ``fg_center`` (default: oriented-box center).
+    When ``fg_offset_x_px`` / ``fg_offset_y_px`` are set (ROI path), the cross is
+    axis-aligned (±X / ±Y). Otherwise offsets follow the box long/short axes.
 
     Background: midpoints of the two edges most parallel to the screen horizontal
     axis (image X), inset toward the interior by ``bg_inset_ratio`` times that
@@ -414,23 +452,32 @@ def build_prompts_from_oriented_box(
     if length_px < 1e-3 or width_px < 1e-3:
         raise RuntimeError("Invalid oriented box dimensions for prompt generation.")
 
-    center, long_dir, short_dir = _oriented_box_axes(box)
-    long_offset = float(extent_ratio) * float(length_px)
-    short_offset = float(extent_ratio) * float(width_px)
+    box_center, long_dir, short_dir = _oriented_box_axes(box)
+    center = np.asarray(fg_center, dtype=np.float64).reshape(2) if fg_center is not None else box_center
 
-    fg_points = np.array(
-        [
+    if fg_offset_x_px is not None and fg_offset_y_px is not None:
+        fg_points = _foreground_cross_at_center(
             center,
-            center + long_dir * long_offset,
-            center - long_dir * long_offset,
-            center + short_dir * short_offset,
-            center - short_dir * short_offset,
-        ],
-        dtype=np.float32,
-    )
+            offset_x_px=float(fg_offset_x_px),
+            offset_y_px=float(fg_offset_y_px),
+        )
+    else:
+        long_offset = float(extent_ratio) * float(length_px)
+        short_offset = float(extent_ratio) * float(width_px)
+        fg_points = np.array(
+            [
+                center,
+                center + long_dir * long_offset,
+                center - long_dir * long_offset,
+                center + short_dir * short_offset,
+                center - short_dir * short_offset,
+            ],
+            dtype=np.float32,
+        )
+
     bg_points = _background_prompts_screen_horizontal(
         box,
-        center,
+        box_center,
         bg_inset_ratio=bg_inset_ratio,
     )
     coords = np.vstack([fg_points, bg_points])
@@ -460,9 +507,15 @@ def resolve_sam_checkpoint(checkpoint: str | Path | None) -> Path:
 def prepare_water_cut_box_prompts(
     object_mask: np.ndarray,
     *,
-    extent_ratio: float = 0.05,
+    extent_ratio: float = 0.01,
+    roi=None,
 ) -> SamSubRegion | None:
-    """Build oriented-box SAM prompts for water-cut: 5 foreground + 2 long-side background."""
+    """Build SAM prompts for water-cut: 5 FG (ROI-center cross) + 2 BG on object box.
+
+    When ``roi`` is provided, foreground points are fixed at the ROI center with
+    axis-aligned offsets of ``extent_ratio * roi_width/height``. Background
+    points still come from the object oriented box.
+    """
     object_bool = object_mask.astype(bool)
     if not np.any(object_bool):
         return None
@@ -472,12 +525,26 @@ def prepare_water_cut_box_prompts(
         return None
     box, length_px, width_px, _ = measured
 
+    roi_xyxy = _roi_as_xyxy(roi)
+    fg_center = None
+    fg_offset_x_px = None
+    fg_offset_y_px = None
+    if roi_xyxy is not None:
+        x1, y1, x2, y2 = roi_xyxy
+        if x2 > x1 and y2 > y1:
+            fg_center = np.array([(x1 + x2) * 0.5, (y1 + y2) * 0.5], dtype=np.float64)
+            fg_offset_x_px = float(extent_ratio) * float(x2 - x1)
+            fg_offset_y_px = float(extent_ratio) * float(y2 - y1)
+
     try:
         pt_coords, pt_labels = build_prompts_from_oriented_box(
             box,
             length_px,
             width_px,
             extent_ratio=extent_ratio,
+            fg_center=fg_center,
+            fg_offset_x_px=fg_offset_x_px,
+            fg_offset_y_px=fg_offset_y_px,
         )
     except RuntimeError:
         return None

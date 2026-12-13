@@ -61,6 +61,22 @@ def test_instance_height_mode_percentile() -> None:
     ) == 31.0
 
 
+def test_peak_height_uses_depth_p10_not_min() -> None:
+    from object_measure import peak_height_points_in_mask
+
+    mask = np.zeros((10, 10), dtype=bool)
+    mask[2:8, 2:8] = True
+    depth = np.full((10, 10), 500.0, dtype=np.float32)
+    # Most surface at 480mm; one spike closer at 450mm (would dominate old np.min).
+    depth[mask] = 480.0
+    depth[5, 5] = 450.0
+    z_plane = 500.0
+    _, peak_h = peak_height_points_in_mask(mask, depth, z_plane)
+    # p10 of depths ≈ 480 (only 1/36 ≈ 2.8% are 450), height ≈ 20mm, not 50mm.
+    assert abs(peak_h - 20.0) <= 1.0
+    assert peak_h < 40.0
+
+
 def test_percentile_height_in_mask_0_50_100() -> None:
     mask = np.zeros((20, 20), dtype=bool)
     mask[5:15, 5:15] = True

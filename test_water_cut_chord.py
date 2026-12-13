@@ -13,6 +13,7 @@ from yolo_sam_refine import (
     build_prompts_from_oriented_box,
     clip_sam_to_object_interior,
     keep_largest_connected_component,
+    prepare_water_cut_box_prompts,
 )
 
 
@@ -142,3 +143,26 @@ def test_oriented_box_prompts_bg_uses_horizontal_not_long_axis() -> None:
     assert abs(float(np.mean(bg[:, 0])) - 25.0) <= 0.6
     # Must not fall on the vertical (long) sides.
     assert all(abs(float(p[0]) - 25.0) <= 0.6 for p in bg)
+
+
+def test_prepare_water_cut_prompts_fg_fixed_at_roi_center() -> None:
+    mask = np.zeros((100, 200), dtype=bool)
+    # Object sitting off-center; ROI center should still win for FG.
+    mask[10:40, 10:70] = True
+    roi = (0, 0, 200, 100)  # center at (100, 50)
+    preview = prepare_water_cut_box_prompts(mask, extent_ratio=0.01, roi=roi)
+    assert preview is not None
+    coords = np.asarray(preview.prompt_coords, dtype=np.float32)
+    labels = np.asarray(preview.prompt_labels)
+    fg = coords[labels == 1]
+    assert len(fg) == 5
+    center = fg[0]
+    assert abs(float(center[0]) - 100.0) <= 0.6
+    assert abs(float(center[1]) - 50.0) <= 0.6
+    # extent_ratio 0.01 * roi 200x100 -> offsets 2px / 1px
+    xs = sorted(float(p[0]) for p in fg)
+    ys = sorted(float(p[1]) for p in fg)
+    assert abs(xs[0] - 98.0) <= 0.6
+    assert abs(xs[-1] - 102.0) <= 0.6
+    assert abs(ys[0] - 49.0) <= 0.6
+    assert abs(ys[-1] - 51.0) <= 0.6

@@ -147,16 +147,24 @@ def object_height_from_plane(z_plane_ref_mm: float, z_object_mm: float) -> float
     return float(max(0.0, z_plane_ref_mm - z_object_mm))
 
 
+# Depth percentile for peak height: lower depth = closer camera = taller object.
+# p10 is a robust stand-in for the old np.min (rejects single-pixel depth spikes).
+PEAK_DEPTH_PERCENTILE = 10.0
+
+
 def peak_height_points_in_mask(
     mask: np.ndarray,
     depth_mm: np.ndarray,
     z_plane_ref_mm: float,
     *,
     depth_tolerance_mm: float = 0.5,
+    depth_percentile: float = PEAK_DEPTH_PERCENTILE,
 ) -> tuple[list[tuple[int, int]], float]:
-    """Return all mask pixels at the maximum height (minimum surface depth).
+    """Return mask pixels near the robust peak height (low depth percentile).
 
-    Physical height: height = z_plane_ref - depth. Peaks share the smallest depth.
+    Physical height: height = z_plane_ref - depth. Peak depth is the
+    ``depth_percentile``-th percentile of valid depths (default 10), not the
+    absolute minimum.
     """
     if not np.any(mask) or not np.isfinite(z_plane_ref_mm) or z_plane_ref_mm <= 0:
         return [], float("nan")
@@ -168,13 +176,24 @@ def peak_height_points_in_mask(
         return [], float("nan")
 
     valid_depths = depths[valid]
-    min_depth = float(np.min(valid_depths))
-    peak_mask = valid & np.isclose(depths, min_depth, rtol=0.0, atol=depth_tolerance_mm)
+    p = float(depth_percentile)
+    if not np.isfinite(p):
+        p = PEAK_DEPTH_PERCENTILE
+    p = min(100.0, max(0.0, p))
+    peak_depth = float(np.percentile(valid_depths, p))
+    peak_mask = valid & np.isclose(depths, peak_depth, rtol=0.0, atol=depth_tolerance_mm)
     ys, xs = np.where(peak_mask)
     if xs.size == 0:
-        return [], float("nan")
+        # Guaranteed nearest pixels if tolerance band is empty (e.g. sparse depths).
+        abs_diff = np.where(valid, np.abs(depths - peak_depth), np.inf)
+        min_diff = float(np.min(abs_diff))
+        if not np.isfinite(min_diff):
+            return [], float("nan")
+        ys, xs = np.where(valid & (abs_diff == min_diff))
+        if xs.size == 0:
+            return [], float("nan")
 
-    height_mm = float(max(0.0, z_plane_ref_mm - min_depth))
+    height_mm = float(max(0.0, z_plane_ref_mm - peak_depth))
     points = [(int(x), int(y)) for x, y in zip(xs.tolist(), ys.tolist())]
     return points, height_mm
 

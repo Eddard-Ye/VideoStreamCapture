@@ -137,10 +137,11 @@ def compute_orbbec_water_cut_overlays(
     *,
     depth_mm: np.ndarray,
     intrinsics: RgbIntrinsics,
+    roi: RoiRect | None = None,
 ) -> list[WaterCutOverlay]:
     overlays: list[WaterCutOverlay] = []
     for instance in instances:
-        preview = prepare_water_cut_box_prompts(instance.mask)
+        preview = prepare_water_cut_box_prompts(instance.mask, roi=roi)
         if preview is None:
             continue
         try:
@@ -236,6 +237,7 @@ def process_orbbec_capture_request(
                 sam_refiner,
                 depth_mm=depth_mm,
                 intrinsics=intrinsics,
+                roi=roi,
             )
 
         if normalize_height_calc_mode(request.height_calc_mode) == HEIGHT_CALC_MODE_PERCENTILE:
